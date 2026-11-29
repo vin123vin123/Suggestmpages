@@ -11,11 +11,9 @@ import cloudinary.utils
 import imageio_ffmpeg
 from bson import ObjectId
 from dotenv import load_dotenv
-from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from flask import Blueprint, Flask, after_this_request, jsonify, request, send_file
+from flask_cors import CORS
 from gridfs import GridFSBucket
-from pydantic import BaseModel
 from pymongo import MongoClient
 
 load_dotenv()
@@ -29,17 +27,7 @@ cloudinary.config(
 FFMPEG_BIN = imageio_ffmpeg.get_ffmpeg_exe()
 BASE_DIR = Path(__file__).resolve().parent
 
-router = APIRouter(prefix="/api/video", tags=["Video Generator"])
-
-
-class RenderRequest(BaseModel):
-    folder: str = "samples"
-    selected_ids: list[str] = []
-    image_count: int = 4
-    text: str = "Dynamic Video Preview"
-    text_animation: str = "slide_up"
-    audio_id: str | None = None
-    mode: str = "preview"
+video_bp = Blueprint("video_service", __name__, url_prefix="/api/video")
 
 
 def get_random_cloudinary_url(public_id: str) -> str:
@@ -72,21 +60,21 @@ def download_mp3_from_mongo(audio_id: str, dest_path: str):
         client.close()
 
 
-# Serve the external studio.html file
-@router.get("/studio")
+@video_bp.get("/studio")
 def serve_studio():
     html_path = BASE_DIR / "studio.html"
     if not html_path.exists():
-        raise HTTPException(status_code=404, detail="studio.html not found.")
-    return FileResponse(html_path, media_type="text/html")
+        return jsonify({"error": "studio.html not found."}), 404
+    return send_file(html_path, mimetype="text/html")
 
 
-@router.get("/images")
-def list_cloudinary_images(folder: str = ""):
+@video_bp.get("/images")
+def list_cloudinary_images():
+    folder = request.args.get("folder", "").strip()
     try:
         params = {"type": "upload", "max_results": 40}
-        if folder.strip():
-            params["prefix"] = f"{folder.strip()}/"
+        if folder:
+            params["prefix"] = f"{folder}/"
         res = cloudinary.api.resources(**params)
 
         items = []
@@ -96,43 +84,57 @@ def list_cloudinary_images(folder: str = ""):
                 transformation=[{"width": 240, "height": 160, "crop": "fill", "quality": "auto"}],
             )
             items.append({"public_id": r["public_id"], "thumb": thumb_url})
-        return {"images": items}
+        return jsonify({"images": items})
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        return jsonify({"error": str(e)}), 500
 
 
-@router.get("/tracks")
+@video_bp.get("/tracks")
 def list_mongo_tracks():
     client = MongoClient(os.getenv("MONGO_URI"))
     try:
         db = client.get_default_database()
         files = db["audio_tracks.files"].find({}, {"_id": 1, "filename": 1}).limit(50)
         tracks = [{"id": str(f["_id"]), "name": f.get("filename", str(f["_id"]))} for f in files]
-        return {"tracks": tracks}
+        return jsonify({"tracks": tracks})
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        return jsonify({"error": str(e)}), 500
     finally:
         client.close()
 
 
-@router.post("/render")
-def render_video(req: RenderRequest, background_tasks: BackgroundTasks):
+@video_bp.post("/render")
+def render_video():
+    data = request.get_json(silent=True) or {}
+    folder = data.get("folder", "samples").strip()
+    selected_ids = data.get("selected_ids", [])
+    image_count = int(data.get("image_count", 4))
+    text = data.get("text", "Dynamic Video Preview")
+    text_animation = data.get("text_animation", "slide_up")
+    audio_id = data.get("audio_id")
+    mode = data.get("mode", "preview")
+
     job_dir = os.path.join("temp_renders", str(int(time.time() * 1000)))
     os.makedirs(job_dir, exist_ok=True)
 
+    @after_this_request
+    def cleanup(response):
+        shutil.rmtree(job_dir, ignore_errors=True)
+        return response
+
     try:
-        if req.selected_ids:
-            chosen_ids = list(req.selected_ids)
+        if selected_ids:
+            chosen_ids = list(selected_ids)
             random.shuffle(chosen_ids)
         else:
             params = {"type": "upload", "max_results": 30}
-            if req.folder.strip():
-                params["prefix"] = f"{req.folder.strip()}/"
+            if folder:
+                params["prefix"] = f"{folder}/"
             res = cloudinary.api.resources(**params)
             resources = res.get("resources", [])
             if not resources:
-                raise HTTPException(status_code=404, detail="No images found in Cloudinary.")
-            picked = random.sample(resources, min(req.image_count, len(resources)))
+                return jsonify({"error": "No images found in Cloudinary."}), 404
+            picked = random.sample(resources, min(image_count, len(resources)))
             chosen_ids = [item["public_id"] for item in picked]
 
         local_images = []
@@ -146,16 +148,16 @@ def render_video(req: RenderRequest, background_tasks: BackgroundTasks):
 
         audio_path = os.path.join(job_dir, "track.mp3")
         has_audio = False
-        if req.audio_id:
-            download_mp3_from_mongo(req.audio_id, audio_path)
+        if audio_id:
+            download_mp3_from_mongo(audio_id, audio_path)
             has_audio = True
 
-        safe_text = req.text.replace(":", "\\:").replace("'", "")
+        safe_text = text.replace(":", "\\:").replace("'", "")
         base_style = f"drawtext=text='{safe_text}':fontcolor=white:fontsize=54:box=1:boxcolor=black@0.5:boxborderw=12"
 
-        if req.text_animation == "slide_up":
+        if text_animation == "slide_up":
             text_filter = f"{base_style}:x=(w-text_w)/2:y='if(lt(t,2), h-((h/2)*(t/2)), h/2)'"
-        elif req.text_animation == "scroll_left":
+        elif text_animation == "scroll_left":
             text_filter = f"{base_style}:y=(h-text_h)/2:x='w-(t*250)'"
         else:
             text_filter = f"{base_style}:x=(w-text_w)/2:y=(h-text_h)/2:alpha='if(lt(t,1.5), t/1.5, 1)'"
@@ -190,21 +192,21 @@ def render_video(req: RenderRequest, background_tasks: BackgroundTasks):
         ])
 
         subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        background_tasks.add_task(shutil.rmtree, job_dir, True)
 
-        disposition = "attachment" if req.mode == "extract" else "inline"
-        return FileResponse(
-            path=output_path,
-            media_type="video/mp4",
-            filename="generated-video.mp4",
-            content_disposition_type=disposition,
+        return send_file(
+            output_path,
+            mimetype="video/mp4",
+            as_attachment=(mode == "extract"),
+            download_name="generated-video.mp4",
         )
 
     except Exception as e:
-        shutil.rmtree(job_dir, ignore_errors=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        return jsonify({"error": str(e)}), 500
 
 
-app = FastAPI()
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-app.include_router(router)
+# Standalone execution support
+if __name__ == "__main__":
+    app = Flask(__name__)
+    CORS(app)
+    app.register_blueprint(video_bp)
+    app.run(port=5000, debug=True)
