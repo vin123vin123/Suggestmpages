@@ -62,7 +62,7 @@ def serve_home_interface():
 # ==========================================
 # 📝 APP 1: BLOG ENGINE API ENDPOINTS
 # ==========================================
-@app.route('/studio', methods=['GET'])
+@app.route('/studiopages', methods=['GET'])
 def serve_studio_page():
     """Serves the new Cross-DB Blog & Visual Comparison dashboard on /hub."""
     try:
