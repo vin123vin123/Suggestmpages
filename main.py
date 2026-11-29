@@ -8,11 +8,26 @@ from flask import render_template_string # Ensure this is imported at the top!
 
 
 
-app = Flask(__name__)
 
+
+app = Flask(__name__)
+CORS(app)
 from music_player import music_bp
 
 app.register_blueprint(music_bp)
+
+from flask import Flask
+from flask_cors import CORS
+from video_service import video_bp
+
+
+
+# Mount the video studio & API into your Flask app
+app.register_blueprint(video_bp)
+
+
+
+
 # ==========================================
 # 🔌 MONGO DB CONNECTION SETUP
 # ==========================================
