@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dynamic MP4 Studio</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --accent: #3b82f6; --text: #f8fafc; }
+    body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 20px; }
+    .layout { max-width: 1150px; margin: auto; display: grid; grid-template-columns: 1.1fr 1fr; gap: 20px; }
+    .card { background: var(--card); padding: 20px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.3); }
+    h2 { margin: 0 0 12px; font-size: 1.15rem; }
+    label { display: block; font-size: 0.82rem; margin: 12px 0 4px; color: #94a3b8; }
+    input, select { width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: white; box-sizing: border-box; }
+    .row { display: flex; gap: 10px; }
+    .image-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-height: 230px; overflow-y: auto; margin-top: 10px; padding: 6px; background: #0f172a; border-radius: 8px; border: 1px solid #334155; }
+    .thumb { position: relative; cursor: pointer; border-radius: 6px; overflow: hidden; border: 2px solid transparent; aspect-ratio: 3/2; }
+    .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .thumb.selected { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,0.4); }
+    .thumb.selected::after { content: '✓'; position: absolute; top: 4px; right: 4px; background: #3b82f6; color: white; font-size: 11px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-weight: bold; }
+    .btn-group { display: flex; gap: 10px; margin-top: 18px; }
+    button { padding: 11px 14px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; transition: 0.2s; }
+    .btn-sm { background: #334155; color: white; white-space: nowrap; }
+    .btn-primary { flex: 1; background: var(--accent); color: white; }
+    .btn-primary:hover { background: #2563eb; }
+    .btn-secondary { flex: 1; background: #10b981; color: white; }
+    .btn-secondary:disabled { background: #334155; cursor: not-allowed; }
+    video { width: 100%; border-radius: 8px; background: #000; aspect-ratio: 16/9; }
+    .status { margin-top: 10px; font-size: 0.85rem; color: #38bdf8; }
+    .hint { font-size: 0.78rem; color: #94a3b8; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div class="card">
+      <h2>1. Pick Cloudinary Images & Settings</h2>
+
+      <label>Cloudinary Folder (leave blank for root)</label>
+      <div class="row">
+        <input id="folder" value="samples" placeholder="Folder name..." />
+        <button class="btn-sm" onclick="loadImages()">Load Images</button>
+      </div>
+
+      <div class="hint" id="pickCount">Click images to select (0 selected — will pick 4 randomly)</div>
+      <div class="image-grid" id="imageGrid"></div>
+
+      <label>Overlay Text</label>
+      <input id="text" value="Fresh Dynamic Mix!" placeholder="Enter animated caption..." />
+
+      <div class="row">
+        <div style="flex:1">
+          <label>Text Animation</label>
+          <select id="text_animation">
+            <option value="slide_up">Slide Up</option>
+            <option value="fade_in">Fade In</option>
+            <option value="scroll_left">Scroll Left</option>
+          </select>
+        </div>
+        <div style="flex:1">
+          <label>Background MP3 (MongoDB)</label>
+          <select id="audio_id">
+            <option value="">-- No Audio --</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="btn-group">
+        <button class="btn-primary" onclick="generateVideo()">🔀 Mix & Preview MP4</button>
+        <button id="downloadBtn" class="btn-secondary" disabled onclick="downloadVideo()">⬇️ Extract MP4</button>
+      </div>
+      <div id="status" class="status">Ready.</div>
+    </div>
+
+    <div class="card">
+      <h2>2. MP4 Preview & Export</h2>
+      <video id="player" controls playsinline></video>
+      <p class="hint">Every render applies new randomized Cloudinary edits and shuffles your selected images.</p>
+    </div>
+  </div>
+
+  <script>
+    // Leave empty ("") when served by FastAPI, or set to "http://localhost:8000" if hosted separately
+    const API_BASE = "";
+
+    let selectedIds = new Set();
+    let currentBlobUrl = null;
+
+    async function loadTracks() {
+      try {
+        const res = await fetch(`${API_BASE}/api/video/tracks`);
+        const data = await res.json();
+        const select = document.getElementById('audio_id');
+        data.tracks.forEach(t => {
+          const opt = document.createElement('option');
+          opt.value = t.id;
+          opt.textContent = t.name;
+          select.appendChild(opt);
+        });
+      } catch (e) {
+        console.error('Failed to load MP3 tracks:', e);
+      }
+    }
+
+    async function loadImages() {
+      const folder = document.getElementById('folder').value;
+      const grid = document.getElementById('imageGrid');
+      grid.innerHTML = '<div style="padding:10px;color:#94a3b8;">Loading...</div>';
+      selectedIds.clear();
+      updatePickCount();
+
+      try {
+        const res = await fetch(`${API_BASE}/api/video/images?folder=${encodeURIComponent(folder)}`);
+        const data = await res.json();
+        grid.innerHTML = '';
+
+        if (!data.images.length) {
+          grid.innerHTML = '<div style="padding:10px;color:#f87171;">No images found.</div>';
+          return;
+        }
+
+        data.images.forEach(img => {
+          const div = document.createElement('div');
+          div.className = 'thumb';
+          div.innerHTML = `<img src="${img.thumb}" loading="lazy" />`;
+          div.onclick = () => {
+            if (selectedIds.has(img.public_id)) {
+              selectedIds.delete(img.public_id);
+              div.classList.remove('selected');
+            } else {
+              selectedIds.add(img.public_id);
+              div.classList.add('selected');
+            }
+            updatePickCount();
+          };
+          grid.appendChild(div);
+        });
+      } catch (e) {
+        grid.innerHTML = `<div style="padding:10px;color:#f87171;">Error loading images</div>`;
+      }
+    }
+
+    function updatePickCount() {
+      const el = document.getElementById('pickCount');
+      el.textContent = selectedIds.size > 0
+        ? `${selectedIds.size} image(s) selected (will shuffle & apply random edits each render)`
+        : '0 selected (will randomly pick 4 images from folder)';
+    }
+
+    async function generateVideo() {
+      const status = document.getElementById('status');
+      const downloadBtn = document.getElementById('downloadBtn');
+      const player = document.getElementById('player');
+
+      status.textContent = 'Applying random Cloudinary edits, animating text & merging MP3...';
+      downloadBtn.disabled = true;
+
+      const payload = {
+        folder: document.getElementById('folder').value,
+        selected_ids: Array.from(selectedIds),
+        image_count: 4,
+        text: document.getElementById('text').value,
+        text_animation: document.getElementById('text_animation').value,
+        audio_id: document.getElementById('audio_id').value || null,
+        mode: 'preview'
+      };
+
+      try {
+        const res = await fetch(`${API_BASE}/api/video/render`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        if (!res.ok) throw new Error(await res.text());
+
+        const blob = await res.blob();
+        if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+        currentBlobUrl = URL.createObjectURL(blob);
+
+        player.src = currentBlobUrl;
+        player.play();
+        downloadBtn.disabled = false;
+        status.textContent = '✅ Done! Click "Mix & Preview MP4" again for a different visual mix.';
+      } catch (err) {
+        status.textContent = '❌ Error: ' + err.message;
+      }
+    }
+
+    function downloadVideo() {
+      if (!currentBlobUrl) return;
+      const a = document.createElement('a');
+      a.href = currentBlobUrl;
+      a.download = 'dynamic-mix.mp4';
+      a.click();
+    }
+
+    loadTracks();
+    loadImages();
+  </script>
+</body>
+</html>
