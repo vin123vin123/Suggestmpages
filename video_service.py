@@ -52,7 +52,7 @@ def get_random_cloudinary_url(public_id: str) -> str:
 def download_mp3_from_mongo(audio_id: str, dest_path: str):
     client = MongoClient(os.getenv("MONGO_URI"))
     try:
-        db = client.get_default_database()
+        db = client.music_studio_db
         bucket = GridFSBucket(db, bucket_name="audio_tracks")
         with open(dest_path, "wb") as f:
             bucket.download_to_stream(ObjectId(audio_id), f)
@@ -93,7 +93,7 @@ def list_cloudinary_images():
 def list_mongo_tracks():
     client = MongoClient(os.getenv("MONGO_URI"))
     try:
-        db = client.get_default_database()
+        db = client.music_stydio_db
         files = db["audio_tracks.files"].find({}, {"_id": 1, "filename": 1}).limit(50)
         tracks = [{"id": str(f["_id"]), "name": f.get("filename", str(f["_id"]))} for f in files]
         return jsonify({"tracks": tracks})
