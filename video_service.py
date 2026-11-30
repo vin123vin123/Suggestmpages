@@ -53,7 +53,7 @@ def download_mp3_from_mongo(audio_id: str, dest_path: str):
     client = MongoClient(os.getenv("MONGO_URI"))
     try:
         db = client.music_studio_db
-        bucket = GridFSBucket(db, bucket_name="audio_tracks")
+        bucket = GridFSBucket(db, bucket_name="fs")
         with open(dest_path, "wb") as f:
             bucket.download_to_stream(ObjectId(audio_id), f)
     finally:
@@ -94,7 +94,7 @@ def list_mongo_tracks():
     client = MongoClient(os.getenv("MONGO_URI"))
     try:
         db = client.music_studio_db
-        files = db["audio_tracks.files"].find({}, {"_id": 1, "filename": 1}).limit(50)
+        files = db["fs.files"].find({}, {"_id": 1, "filename": 1}).limit(50)
         tracks = [{"id": str(f["_id"]), "name": f.get("filename", str(f["_id"]))} for f in files]
         return jsonify({"tracks": tracks})
     except Exception as e:
