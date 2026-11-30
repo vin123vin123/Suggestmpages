@@ -93,7 +93,7 @@ def list_cloudinary_images():
 def list_mongo_tracks():
     client = MongoClient(os.getenv("MONGO_URI"))
     try:
-        db = client.music_stydio_db
+        db = client.music_studio_db
         files = db["audio_tracks.files"].find({}, {"_id": 1, "filename": 1}).limit(50)
         tracks = [{"id": str(f["_id"]), "name": f.get("filename", str(f["_id"]))} for f in files]
         return jsonify({"tracks": tracks})
