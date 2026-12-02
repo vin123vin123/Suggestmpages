@@ -45,6 +45,13 @@ cv_logs_collection = db['cv_match_logs']
 # ==========================================
 # 🏠 SERVER HEALTH ROUTE
 # ==========================================
+def make_thumbnail_b64(img_matrix, max_width=180):
+    h, w = img_matrix.shape[:2]
+    if w > max_width:
+        scale = max_width / float(w)
+        img_matrix = cv2.resize(img_matrix, (max_width, int(h * scale)), interpolation=cv2.INTER_AREA)
+    _, buf = cv2.imencode('.jpg', img_matrix, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
+    return base64.b64encode(buf).decode('utf-8')
 
 
 @app.route('/', methods=['GET'])
