@@ -40,7 +40,13 @@ db = client['unified_app_platform']
 # Collection references
 blog_collection = db['blog_posts']
 cv_logs_collection = db['cv_match_logs']
+images_collection = client['media_db']['images']  # Second DB for images
 
+# Auto-delete documents older than 2 days (172,800 seconds)
+TWO_DAYS = 172800
+blog_collection.create_index("expire_at", expireAfterSeconds=TWO_DAYS)
+cv_logs_collection.create_index("expire_at", expireAfterSeconds=TWO_DAYS)
+images_collection.create_index("expire_at", expireAfterSeconds=TWO_DAYS)
 
 # ==========================================
 # 🏠 SERVER HEALTH ROUTE
