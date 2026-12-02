@@ -62,6 +62,14 @@ def serve_home_interface():
 # ==========================================
 # 📝 APP 1: BLOG ENGINE API ENDPOINTS
 # ==========================================
+@app.route('/hub', methods=['GET'])
+def serve_studio_page():
+    """Serves the new Cross-DB Blog & Visual Comparison dashboard on /hub."""
+    try:
+        with open('hub.html', 'r', encoding='utf-8') as f:
+            return render_template_string(f.read())
+    except Exception as e:
+        return f"<h1>Hub Error</h1><p>{e}</p>", 500
 @app.route('/studiopages', methods=['GET'])
 def serve_studio_page():
     """Serves the new Cross-DB Blog & Visual Comparison dashboard on /hub."""
