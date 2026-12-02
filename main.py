@@ -76,7 +76,7 @@ def serve_home_interface():
 # 📝 APP 1: BLOG ENGINE API ENDPOINTS
 # ==========================================
 @app.route('/hub', methods=['GET'])
-def serve_hub_pages():
+def serve_hub_page():
     """Serves the new Cross-DB Blog & Visual Comparison dashboard on /hub."""
     try:
         with open('hub.html', 'r', encoding='utf-8') as f:
