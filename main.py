@@ -65,7 +65,7 @@ def serve_home_interface():
     """Loads the index.html from your root directory and serves it visually."""
     try:
         # Look for index.html right next to main.py
-        with open('index.html', 'r', encoding='utf-8') as file:
+        with open('index1.html', 'r', encoding='utf-8') as file:
             html_content = file.read()
         return render_template_string(html_content)
     except Exception as e:
