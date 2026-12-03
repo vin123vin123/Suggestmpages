@@ -65,7 +65,7 @@ def serve_home_interface():
     """Loads the index.html from your root directory and serves it visually."""
     try:
         # Look for index.html right next to main.py
-        with open('index1.html', 'r', encoding='utf-8') as file:
+        with open('index.html', 'r', encoding='utf-8') as file:
             html_content = file.read()
         return render_template_string(html_content)
     except Exception as e:
@@ -247,7 +247,57 @@ def match_grayscale_shape():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
+@app.route('/api/dashboard-summary', methods=['GET'])
+def get_cross_db_summary():
+    try:
+        posts = list(blog_collection.find({}, {"expire_at": 0}).sort("_id", -1))
+        imgs = list(images_collection.find({}, {"_id": 0, "expire_at": 0}))
+        img_map = {i.get("title"): i for i in imgs if i.get("title")}
 
+        joined, matched_blogs = [], 0
+        for p in posts:
+            pid = str(p["_id"])
+            img = img_map.get(p.get("title")) or img_map.get(pid)
+            if img:
+                matched_blogs += 1
+            joined.append({
+                "id": pid,
+                "title": p.get("title", "Untitled"),
+                "author": p.get("author", "Anonymous"),
+                "content": p.get("content", ""),
+                "created_at": p.get("created_at", ""),
+                "image": img
+            })
+
+        logs = list(cv_logs_collection.find({}, {"expire_at": 0}).sort("_id", -1).limit(30))
+        total_cv = len(logs)
+        hits = sum(1 for l in logs if l.get("match_success"))
+        scores = [l["score"] for l in logs if isinstance(l.get("score"), (int, float)) and l["score"] < 900]
+
+        return jsonify({
+            "summary": {
+                "total_blogs": len(posts),
+                "blogs_with_images": matched_blogs,
+                "total_cv_comparisons": total_cv,
+                "cv_matches_found": hits,
+                "cv_match_rate": f"{round((hits / total_cv) * 100, 1)}%" if total_cv else "0%",
+                "avg_hu_score": round(sum(scores) / len(scores), 4) if scores else 0
+            },
+            "items": joined,
+            "recent_comparisons": [
+                {
+                    "success": l.get("match_success", False),
+                    "score": round(l["score"], 4) if isinstance(l.get("score"), (int, float)) and l["score"] < 900 else "N/A",
+                    "box": l.get("bounding_box", {}),
+                    "template_thumb": l.get("template_thumb", ""),
+                    "result_thumb": l.get("result_thumb", ""),
+                    "time": l.get("processed_at", "")
+                }
+                for l in logs[:6]
+            ]
+        }), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 # ==========================================
 # ⚙️ SYSTEM START RUNTIME
 # ==========================================
